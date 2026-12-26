@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CGPAHub | GPA and CGPA calculator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <!-- Cloudflare Turnstile (anti-bot check) -->
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+</head>
+<body class="locked">
+
+  <!-- 1. Entrance screen -->
+  <button type="button" id="splash" aria-label="Enter CGPAHub">
+    <span class="aurora" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="logo" aria-hidden="true">
+      <span class="ch" style="--i:0">C</span><span class="ch" style="--i:1">G</span><span class="ch" style="--i:2">P</span><span class="ch" style="--i:3">A</span><span class="ch gold" style="--i:4">H</span><span class="ch gold" style="--i:5">u</span><span class="ch gold" style="--i:6">b</span>
+    </span>
+    <span class="splash-tag">Your GPA, worked out in seconds</span>
+    <span class="splash-hint">Tap anywhere to start</span>
+  </button>
+
+  <!-- 2. Login screen (name + roll number) -->
+  <section id="loginScreen" hidden aria-labelledby="loginTitle">
+    <span class="aurora" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div class="login-card">
+      <p class="login-brand">CGPA<span>Hub</span></p>
+      <h2 id="loginTitle">Welcome! Who's calculating?</h2>
+      <p class="login-sub">Enter your name and roll number to continue.</p>
+
+      <form id="loginForm" class="login-form" novalidate>
+        <div class="field">
+          <label for="userName">Full name</label>
+          <input id="userName" name="name" type="text" placeholder="e.g. Priya Sharma" autocomplete="name" maxlength="40" aria-describedby="nameError">
+          <p class="field-error" id="nameError" role="alert"></p>
+        </div>
+
+        <div class="field">
+          <label for="rollNo">Roll number</label>
+          <input id="rollNo" name="roll" type="text" placeholder="e.g. 21CS104" autocomplete="off" autocapitalize="characters" maxlength="20" aria-describedby="rollError">
+          <p class="field-error" id="rollError" role="alert"></p>
+        </div>
+
+        <div class="field turnstile-field">
+          <div id="turnstileBox"></div>
+          <p class="field-error" id="botError" role="alert"></p>
+        </div>
+
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-block">
+          <span class="btn-text">Continue</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 3. Main app (shown after login) -->
+  <div id="app" hidden>
+    <header class="site-header">
+      <a href="#" class="brand">CGPA<span>Hub</span></a>
+      <nav class="header-actions">
+        <button type="button" id="themeBtn" class="icon-btn" aria-label="Switch to dark mode">🌙</button>
+        <div class="user-chip" title="Signed in">
+          <span class="avatar" id="userAvatar" aria-hidden="true"></span>
+          <span class="user-text">
+            <span class="user-name" id="userNameShown"></span>
+            <span class="user-roll" id="userRollShown"></span>
+          </span>
+        </div>
+        <button type="button" id="logoutBtn" class="btn btn-outline">Log out</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="greeting"><span class="wave" aria-hidden="true">👋</span> <span id="greeting"></span></p>
+        <h1 id="heroTitle">Know your GPA before the results arrive.</h1>
+        <p class="hero-text">Choose your semester and we will ask only for what that semester needs.</p>
+      </section>
+
+      <section id="steps" class="steps">
+
+        <!-- Step 1: choose the semester -->
+        <div id="pickPage" class="step card">
+          <h2 class="step-title">Which semester do you want to calculate?</h2>
+          <p class="step-sub">Pick one. For semester 2 and later, we will ask for your CGPA up to the previous semester.</p>
+          <div class="sem-grid" id="semGrid"></div>
+        </div>
+
+        <!-- Step 2: CGPA till the previous semester -->
+        <div id="prevPage" class="step card" hidden>
+          <button type="button" class="back-link" id="prevBack">← Choose another semester</button>
+          <h2 class="step-title" id="prevTitle"></h2>
+          <p class="step-sub" id="prevHelp"></p>
+          <form id="prevForm" class="prev-form" novalidate>
+            <div class="field">
+              <label for="prevCgpa">CGPA up to the previous semester</label>
+              <input id="prevCgpa" type="text" inputmode="decimal" placeholder="e.g. 8.45" maxlength="5" autocomplete="off" aria-describedby="prevError">
+              <p class="field-error" id="prevError" role="alert"></p>
+            </div>
+            <div class="prev-actions">
+              <button type="submit" class="btn btn-primary">Continue</button>
+              <button type="button" id="prevSkip" class="btn btn-quiet">I don't know it, calculate GPA only</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Step 3: only that semester's subjects -->
+        <div id="calcWrap" class="step" hidden>
+          <div class="calc-head">
+            <div>
+              <button type="button" class="back-link" id="calcBack">← Change semester</button>
+              <h2 class="step-title" id="calcTitle"></h2>
+            </div>
+            <button type="button" id="prevChip" class="chip-btn" hidden></button>
+          </div>
+
+          <div class="calculator">
+            <div class="subjects-panel reveal">
+              <h2>Subjects</h2>
+              <p class="dept">B.E. Computer Science and Engineering, National Engineering College, Regulations 2023</p>
+              <p class="sem-info" id="semInfo"></p>
+              <div id="rows"></div>
+              <div class="panel-actions">
+                <button id="addRow" type="button" class="btn btn-outline">+ Add extra subject</button>
+                <button id="resetAll" type="button" class="btn btn-quiet">Clear semester</button>
+              </div>
+            </div>
+
+            <aside class="result-panel reveal" aria-live="polite">
+              <p class="result-label" id="gpaLabel">Semester GPA</p>
+              <div class="gauge">
+                <svg viewBox="0 0 120 120" aria-hidden="true">
+                  <circle class="g-track" cx="60" cy="60" r="52"></circle>
+                  <circle id="gaugeArc" class="g-arc" cx="60" cy="60" r="52"></circle>
+                </svg>
+                <div class="gauge-center">
+                  <p id="gpaValue" class="gpa-value">–</p>
+                  <span id="mood" class="mood" aria-hidden="true">🎯</span>
+                </div>
+              </div>
+              <p id="gpaNote" class="gpa-note">Pick a grade for at least one subject.</p>
+              <dl>
+                <div><dt>Subjects counted</dt><dd id="countValue">0</dd></div>
+                <div><dt>Total credits</dt><dd id="creditValue">0</dd></div>
+              </dl>
+            </aside>
+          </div>
+
+          <section id="cgpaCard" class="cgpa-card reveal" hidden>
+            <div class="cgpa-main">
+              <p class="cgpa-label" id="cgpaLabel">Your CGPA</p>
+              <p id="cgpaValue" class="cgpa-value">–</p>
+              <span id="cgpaDelta" class="delta" hidden></span>
+              <p id="cgpaNote" class="cgpa-note"></p>
+            </div>
+            <div class="cgpa-compare">
+              <p class="chart-title">How your CGPA changes</p>
+              <div class="cmp"><span class="cmp-name">Before this semester</span><span class="cmp-track"><span id="prevFill" class="cmp-fill"></span></span><span id="prevNum" class="cmp-num">–</span></div>
+              <div class="cmp"><span class="cmp-name">This semester GPA</span><span class="cmp-track"><span id="gpaFill" class="cmp-fill"></span></span><span id="gpaNum" class="cmp-num">–</span></div>
+              <div class="cmp new"><span class="cmp-name">New CGPA</span><span class="cmp-track"><span id="newFill" class="cmp-fill"></span></span><span id="newNum" class="cmp-num">–</span></div>
+              <dl>
+                <div><dt>Credits before this semester</dt><dd id="prevCreditsNum">0</dd></div>
+                <div><dt>Credits graded this semester</dt><dd id="thisCreditsNum">0</dd></div>
+              </dl>
+            </div>
+          </section>
+        </div>
+
+      </section>
+    </main>
+
+    <footer class="site-footer reveal">
+      <p>Built as a learning project. Check your college's grade-point table before relying on the result.</p>
+    </footer>
+  </div>
+
+  <div id="scrollBar" aria-hidden="true"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="subjects.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
