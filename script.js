@@ -1,926 +1,1228 @@
-:root {
-  --navy: #1e3a8a;
-  --navy-dark: #172a63;
-  --gold: #facc15;
-  --ink: #18213b;
-  --muted: #5b6478;
-  --bg: #f4f6fb;
-  --line: #d9deea;
-  --white: #ffffff;
-  --surface: #ffffff;
-  --link: #1e3a8a;
-  --accent: #1e3a8a;
-  --grid: rgba(30, 58, 138, 0.05);
-  --error: #b42318;
-  --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
-  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.25);
+// ---------- Safety check: are all 4 files the new version? ----------
+(function checkFiles() {
+  const needed = ["pinInput", "pinError", "pinField", "syncStatus", "turnstileBox", "botError", "splash", "loginScreen", "app", "rows", "semGrid", "prevForm", "calcWrap", "cgpaCard", "gaugeArc", "themeBtn", "scrollBar", "confetti"];
+  const missing = needed.filter(function (id) { return !document.getElementById(id); });
+  const noData = !window.CURRICULUM || !window.ELECTIVES;
+  if (missing.length === 0 && !noData) return;
+
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99;padding:14px 18px;background:#b42318;color:#fff;font:600 15px Arial,sans-serif;text-align:center";
+  box.textContent = noData
+    ? "subjects.js was not found. Upload it to the same folder as index.html, then press Ctrl + F5."
+    : "Your files do not match (index.html is an old version). Upload all 4 new files together, then press Ctrl + F5.";
+  document.body.appendChild(box);
+  if (missing.length) throw new Error("Missing elements: " + missing.join(", "));
+})();
+
+const GRADE_POINTS = { "O": 10, "A+": 9, "A": 8, "B+": 7, "B": 6, "C": 5, "U": 0 };
+const GRADE_COLORS = { "O": "#15803d", "A+": "#16a34a", "A": "#65a30d", "B+": "#ca8a04", "B": "#ea580c", "C": "#dc2626", "U": "#7f1d1d" };
+const STORAGE_KEY = "cgpahub_user";
+const THEME_KEY = "cgpahub_theme";
+
+// ---------- Cloudflare Turnstile settings ----------
+// The SITE key is public, it is meant to be in the page. NEVER put the SECRET key here.
+const TURNSTILE_SITE_KEY = "0x4AAAAAAHC02WMeWAzEpDlK";
+// Address of your Cloudflare Worker (it checks Turnstile and saves to your database).
+// Example: "https://cgpahub.yourname.workers.dev"  (no slash at the end)
+// Leave it empty ("") to run without a database: marks stay only in this browser.
+const API_URL = "";
+const SESSION_KEY = "cgpahub_session";
+
+const splash = document.getElementById("splash");
+const loginScreen = document.getElementById("loginScreen");
+const loginForm = document.getElementById("loginForm");
+const loginBtn = document.getElementById("loginBtn");
+const nameInput = document.getElementById("userName");
+const rollInput = document.getElementById("rollNo");
+const pinInput = document.getElementById("pinInput");
+const pinError = document.getElementById("pinError");
+const nameError = document.getElementById("nameError");
+const rollError = document.getElementById("rollError");
+const app = document.getElementById("app");
+const rowsBox = document.getElementById("rows");
+const gpaValue = document.getElementById("gpaValue");
+const gpaNote = document.getElementById("gpaNote");
+const gaugeArc = document.getElementById("gaugeArc");
+const moodEl = document.getElementById("mood");
+const confettiCanvas = document.getElementById("confetti");
+const themeBtn = document.getElementById("themeBtn");
+const gaugeEl = document.querySelector(".gauge");
+const scrollBar = document.getElementById("scrollBar");
+const toast = document.getElementById("toast");
+
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- Saved user (so a returning student skips the login) ----------
+function getUser() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); }
+  catch (e) { return null; }
+}
+function saveUser(user) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(user)); } catch (e) {}
+}
+function getSession() {
+  try { return localStorage.getItem(SESSION_KEY) || ""; } catch (e) { return ""; }
+}
+function saveSession(token) {
+  try { localStorage.setItem(SESSION_KEY, token); } catch (e) {}
+}
+function clearSession() {
+  try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+}
+// The saved user counts as logged in only if there is also a session (when a database is used)
+function loggedUser() {
+  const user = getUser();
+  return user && (!API_URL || getSession()) ? user : null;
 }
 
-* { margin: 0; padding: 0; box-sizing: border-box; }
-
-[hidden] { display: none !important; }
-
-html { scroll-behavior: smooth; }
-
-body {
-  font-family: "Plus Jakarta Sans", Arial, sans-serif;
-  background: var(--bg);
-  color: var(--ink);
-  line-height: 1.6;
-  background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 28px 28px;
+function clearUser() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
 }
 
-body.locked { overflow: hidden; }
-
-/* ---------- 1. Splash (entrance) ---------- */
-#splash {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 14px;
-  overflow: hidden;
-  border: 0;
-  background: var(--navy);
-  color: var(--white);
-  font: inherit;
-  cursor: pointer;
-  transition: transform 0.9s cubic-bezier(0.77, 0, 0.18, 1);
-}
-#splash[hidden] { display: none; }
-#splash.slide-up { transform: translateY(-100%); }
-
-.logo {
-  position: relative;
-  display: flex;
-  font-size: clamp(3rem, 12vw, 6rem);
-  font-weight: 800;
-  letter-spacing: -2px;
-  line-height: 1.1;
-}
-.logo .ch {
-  display: inline-block;
-  opacity: 0;
-  transform: translateY(60px) rotate(8deg) scale(0.6);
-  animation: letterIn 0.8s var(--ease-spring) forwards;
-  animation-delay: calc(var(--i) * 80ms + 250ms);
-}
-.logo .ch.gold { color: var(--gold); }
-@keyframes letterIn {
-  to { opacity: 1; transform: none; }
+// ---------- Small helpers ----------
+let toastTimer;
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { toast.classList.remove("show"); }, 2800);
 }
 
-.splash-tag {
-  position: relative;
-  color: #c7d2f0;
-  font-weight: 500;
-  font-size: 1.05rem;
-  opacity: 0;
-  transform: translateY(10px);
-  animation: fadeUp 0.7s ease-out 1.2s forwards;
+function initialsOf(name) {
+  const parts = name.trim().split(/\s+/);
+  const first = parts[0][0] || "";
+  const last = parts.length > 1 ? parts[parts.length - 1][0] : "";
+  return (first + last).toUpperCase();
 }
 
-.splash-hint {
-  position: relative;
-  margin-top: 18px;
-  padding: 10px 22px;
-  border: 2px solid rgba(255, 255, 255, 0.5);
-  border-radius: 999px;
-  font-weight: 500;
-  opacity: 0;
-  animation: fadeUp 0.7s ease-out 1.7s forwards, hintPulse 2.2s ease-in-out 2.4s infinite;
-}
-#splash:hover .splash-hint { background: rgba(255, 255, 255, 0.14); }
-@keyframes fadeUp { to { opacity: 1; transform: none; } }
-@keyframes hintPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.45); }
-  50%      { box-shadow: 0 0 0 12px rgba(250, 204, 21, 0); }
-}
+// ---------- Page navigation (browser Back goes login -> splash) ----------
+// Page 1 = splash, page 2 = login, page 3 = app
+history.replaceState({ page: "splash" }, "");
 
-/* ---------- 2. Login screen ---------- */
-#loginScreen {
-  position: fixed;
-  inset: 0;
-  z-index: 15;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  overflow-y: auto;
-  background: var(--navy);
-  transition: opacity 0.5s ease, transform 0.5s ease;
-}
-#loginScreen.leaving { opacity: 0; transform: scale(1.04); pointer-events: none; }
-
-.login-card {
-  position: relative;
-  width: min(420px, 100%);
-  padding: 34px 30px 30px;
-  border-radius: 18px;
-  background: var(--surface);
-  box-shadow: 0 30px 70px rgba(8, 16, 46, 0.45);
-  opacity: 0;
-  transform: translateY(50px) scale(0.95);
-}
-#loginScreen.show .login-card { animation: cardIn 0.8s var(--ease-spring) 0.15s forwards; }
-@keyframes cardIn { to { opacity: 1; transform: none; } }
-
-.login-brand { font-size: 1.15rem; font-weight: 800; color: var(--navy); }
-.login-brand span { color: #c9a100; }
-.login-card h2 { margin-top: 14px; font-size: 1.6rem; line-height: 1.2; letter-spacing: -0.5px; }
-.login-sub { margin-top: 6px; color: var(--muted); }
-
-.login-card > * { opacity: 0; transform: translateY(12px); }
-#loginScreen.show .login-card > * { animation: fadeUp 0.6s ease-out forwards; }
-#loginScreen.show .login-card > :nth-child(1) { animation-delay: 0.45s; }
-#loginScreen.show .login-card > :nth-child(2) { animation-delay: 0.55s; }
-#loginScreen.show .login-card > :nth-child(3) { animation-delay: 0.65s; }
-#loginScreen.show .login-card > :nth-child(4) { animation-delay: 0.75s; }
-
-.login-form { margin-top: 22px; }
-.login-form.shake { animation: shake 0.45s ease; }
-@keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-9px); }
-  40% { transform: translateX(8px); }
-  60% { transform: translateX(-6px); }
-  80% { transform: translateX(4px); }
+function showSplash() {
+  splashClicked = false;
+  clearTimeout(appTimer);
+  app.hidden = true;
+  app.classList.remove("entered");
+  loginScreen.hidden = true;
+  loginScreen.classList.remove("show", "leaving");
+  document.body.classList.add("locked");
+  window.scrollTo(0, 0);
+  splash.hidden = false;
+  splash.classList.remove("slide-up");
 }
 
-.field { margin-bottom: 16px; }
-.field label { display: block; margin-bottom: 6px; font-size: 0.9rem; font-weight: 600; }
-.field input[aria-invalid="true"] { border-color: var(--error); }
-.field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.18); }
-.field-error {
-  min-height: 0;
-  max-height: 0;
-  overflow: hidden;
-  color: var(--error);
-  font-size: 0.85rem;
-  opacity: 0;
-  transition: max-height 0.25s ease, opacity 0.25s ease, margin 0.25s ease;
-}
-.field-error:not(:empty) { max-height: 40px; margin-top: 6px; opacity: 1; }
+let splashClicked = false;
+let appTimer;
 
-.btn-block { width: 100%; margin-top: 6px; }
+splash.addEventListener("click", function () {
+  if (splashClicked) return;
+  splashClicked = true;
+  splash.classList.add("slide-up");
 
-.spinner {
-  display: none;
-  width: 18px;
-  height: 18px;
-  margin-left: 10px;
-  border: 3px solid rgba(255, 255, 255, 0.35);
-  border-top-color: var(--white);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-.btn.loading .spinner { display: inline-block; }
-.btn.loading { pointer-events: none; opacity: 0.9; }
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* ---------- Buttons ---------- */
-.btn {
-  position: relative;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  padding: 0 24px;
-  border: 2px solid transparent;
-  border-radius: 10px;
-  font: inherit;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s, transform 0.15s, box-shadow 0.2s;
-}
-.btn:hover { transform: translateY(-2px); }
-.btn:active { transform: translateY(1px); }
-
-.btn-primary { background: var(--navy); color: var(--white); }
-.btn-primary:hover { background: var(--navy-dark); box-shadow: 0 8px 20px rgba(30, 58, 138, 0.35); }
-
-.btn-outline { background: transparent; color: var(--link); border-color: var(--link); }
-.btn-outline:hover { background: var(--link); color: var(--surface); }
-
-.btn-quiet { background: transparent; color: var(--muted); }
-.btn-quiet:hover { background: #e6e9f2; color: var(--ink); }
-
-.btn-remove {
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 1.1rem;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s, transform 0.2s;
-}
-.btn-remove:hover { background: #fde8e6; color: #b42318; transform: rotate(90deg); }
-
-.ripple {
-  position: absolute;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
-  border-radius: 50%;
-  background: currentColor;
-  pointer-events: none;
-  animation: ripple 0.6s ease-out forwards;
-}
-@keyframes ripple {
-  from { transform: scale(0); opacity: 0.35; }
-  to   { transform: scale(18); opacity: 0; }
-}
-
-:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-.btn-primary:focus-visible, .btn-outline:focus-visible { outline-color: var(--navy); }
-
-/* ---------- 3. App: header and hero ---------- */
-.site-header {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 5%;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
-.brand { font-size: 1.4rem; font-weight: 800; color: var(--link); text-decoration: none; }
-.brand span { color: #c9a100; }
-.header-actions { display: flex; align-items: center; gap: 14px; }
-.header-actions .btn { min-height: 42px; padding: 0 18px; }
-
-.user-chip { display: flex; align-items: center; gap: 10px; }
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--navy);
-  color: var(--gold);
-  font-weight: 800;
-  font-size: 0.95rem;
-}
-.user-text { display: flex; flex-direction: column; line-height: 1.25; }
-.user-name { font-weight: 600; font-size: 0.95rem; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.user-roll { color: var(--muted); font-size: 0.8rem; }
-
-.hero { max-width: 760px; margin: 0 auto; padding: 72px 5% 48px; }
-.greeting { color: var(--navy); font-weight: 600; font-size: 1.05rem; margin-bottom: 8px; }
-.wave { display: inline-block; transform-origin: 70% 70%; }
-.hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.15; letter-spacing: -1px; }
-.hero-text { margin-top: 16px; max-width: 60ch; color: var(--muted); font-size: 1.1rem; }
-.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
-
-/* Entrance sequence after login */
-#app.entered .site-header { animation: headerIn 0.7s var(--ease-out) both; }
-#app.entered .greeting { animation: riseIn 0.7s var(--ease-out) 0.2s both; }
-#app.entered .wave { animation: wave 1.6s ease-in-out 0.9s 2; }
-#app.entered .hero h1 { animation: riseIn 0.8s var(--ease-out) 0.35s both; }
-#app.entered .hero-text { animation: riseIn 0.8s var(--ease-out) 0.5s both; }
-#app.entered .hero-actions { animation: riseIn 0.8s var(--ease-out) 0.65s both; }
-@keyframes headerIn { from { transform: translateY(-100%); } to { transform: none; } }
-@keyframes riseIn { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
-@keyframes wave {
-  0%, 60%, 100% { transform: rotate(0); }
-  10%, 30% { transform: rotate(16deg); }
-  20%, 40% { transform: rotate(-10deg); }
-  50% { transform: rotate(8deg); }
-}
-
-/* Scroll reveal */
-.reveal {
-  opacity: 0;
-  transform: translateY(36px);
-  transition: opacity 0.8s var(--ease-out), transform 0.8s var(--ease-out);
-}
-.reveal.in { opacity: 1; transform: none; }
-.result-panel.reveal { transition-delay: 0.15s; }
-
-/* ---------- Calculator ---------- */
-.calculator {
-  display: grid;
-  grid-template-columns: 1fr 320px;
-  gap: 24px;
-  max-width: 1000px;
-  margin: 0 auto;
-  padding: 0 5% 72px;
-  align-items: start;
-}
-
-.subjects-panel {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 24px;
-}
-.subjects-panel h2 { font-size: 1.3rem; margin-bottom: 16px; }
-
-.row-head, .row {
-  display: grid;
-  grid-template-columns: 1fr 90px 110px 44px;
-  gap: 10px;
-  align-items: center;
-}
-.row-head { color: var(--muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 6px; }
-.row { margin-bottom: 10px; animation: rowIn 0.45s var(--ease-out) calc(var(--n, 0) * 90ms) backwards; }
-.row.removing { animation: rowOut 0.25s ease-in forwards; }
-@keyframes rowIn  { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
-@keyframes rowOut { to { opacity: 0; transform: translateX(30px); } }
-
-input, select {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1.5px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
-}
-input:hover, select:hover { border-color: #aab3cc; }
-input:focus, select:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.2); }
-.row select.grade:not([value=""]) { font-weight: 600; }
-
-.panel-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-
-.result-panel {
-  position: sticky;
-  top: 90px;
-  background: var(--navy);
-  color: var(--white);
-  border-radius: 14px;
-  padding: 28px 24px;
-}
-.result-label { color: #c7d2f0; font-weight: 500; }
-.gpa-value { font-size: 4.5rem; font-weight: 800; line-height: 1.1; color: var(--gold); font-variant-numeric: tabular-nums; }
-.gpa-value.pop { animation: pop 0.45s var(--ease-spring); }
-@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }
-
-.meter { height: 8px; margin-top: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
-.meter span { display: block; width: 0; height: 100%; border-radius: 999px; background: var(--gold); transition: width 0.7s var(--ease-out); }
-
-.gpa-note { margin-top: 10px; color: #c7d2f0; font-size: 0.95rem; }
-.result-panel dl { margin-top: 24px; border-top: 1px solid rgba(255, 255, 255, 0.25); }
-.result-panel dl div { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.15); }
-.result-panel dt { color: #c7d2f0; }
-.result-panel dd { font-weight: 600; font-variant-numeric: tabular-nums; }
-
-.site-footer { padding: 24px 5%; text-align: center; color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--line); }
-
-/* ---------- Toast ---------- */
-#toast {
-  position: fixed;
-  left: 50%;
-  bottom: 28px;
-  z-index: 30;
-  padding: 12px 22px;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--white);
-  font-weight: 500;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
-  opacity: 0;
-  transform: translate(-50%, 30px);
-  pointer-events: none;
-  transition: opacity 0.35s ease, transform 0.45s var(--ease-spring);
-}
-#toast.show { opacity: 1; transform: translate(-50%, 0); }
-
-/* ---------- Phones ---------- */
-@media (max-width: 760px) {
-  .calculator { grid-template-columns: 1fr; }
-  .result-panel { position: static; order: -1; }
-  .row-head { display: none; }
-  .row { grid-template-columns: 1fr 1fr 44px; }
-  .row .subject-name { grid-column: 1 / -1; }
-  .hero { padding-top: 40px; }
-  .user-text { display: none; }
-  .login-card { padding: 28px 22px 24px; }
-}
-
-/* ---------- Reduced motion ---------- */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
+  const user = loggedUser();
+  if (user) {
+    history.pushState({ page: "app" }, "");
+    showApp(user, 450);
+    syncFromServer(user.roll);
+  } else {
+    history.pushState({ page: "login" }, "");
+    showLogin();
   }
-  .logo .ch, .splash-tag, .splash-hint,
-  .login-card, .login-card > *, .reveal {
-    opacity: 1;
-    transform: none;
+});
+
+splash.addEventListener("transitionend", function (event) {
+  if (event.target === splash && event.propertyName === "transform" && splash.classList.contains("slide-up")) {
+    splash.hidden = true;
+  }
+});
+
+window.addEventListener("popstate", function (event) {
+  const page = event.state && event.state.page;
+  if (page === "login") {
+    // Coming back to the login page
+    app.hidden = true;
+    app.classList.remove("entered");
+    document.body.classList.add("locked");
+    splash.hidden = true;
+    showLogin();
+  } else if (page === "app") {
+    const user = loggedUser();
+    if (user) {
+      splash.hidden = true;
+      loginScreen.hidden = true;
+      showApp(user, 0);
+    } else {
+      history.replaceState({ page: "login" }, "");
+      splash.hidden = true;
+      showLogin();
+    }
+  } else {
+    showSplash();
+  }
+});
+
+function showLogin() {
+  loginScreen.classList.remove("leaving", "show");
+  loginScreen.hidden = false;
+  // Wait a frame so the entrance animation plays from the start
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () { loginScreen.classList.add("show"); });
+  });
+  setTimeout(function () { nameInput.focus({ preventScroll: true }); }, 1100);
+  setBotError("");
+  setupTurnstile();
+}
+
+// ---------- Anti-bot check (Cloudflare Turnstile) ----------
+let turnstileId = null;
+let turnstileToken = "";
+let turnstileLoading = false;
+const botError = document.getElementById("botError");
+
+function setBotError(message) { botError.textContent = message; }
+
+function resetTurnstile() {
+  turnstileToken = "";
+  if (window.turnstile && turnstileId !== null) {
+    try { window.turnstile.reset(turnstileId); } catch (e) {}
   }
 }
 
-
-/* =====================================================
-   Creative upgrade: dark mode, grade pills, gauge, confetti
-   ===================================================== */
-[data-theme="dark"] {
-  --bg: #0b1129;
-  --surface: #151f4a;
-  --ink: #e8ecfa;
-  --muted: #9aa6c9;
-  --line: #2a3768;
-  --link: #9db4ff;
-  --accent: #4264e8;
-  --grid: rgba(255, 255, 255, 0.035);
-}
-[data-theme="dark"] .btn-quiet:hover { background: #222e63; }
-[data-theme="dark"] .btn-remove:hover { background: #4a1f24; color: #ff9d94; }
-body, .site-header, .subjects-panel, input, select { transition: background-color 0.4s, color 0.4s, border-color 0.4s; }
-
-.icon-btn {
-  width: 42px;
-  height: 42px;
-  border: 1.5px solid var(--line);
-  border-radius: 50%;
-  background: var(--surface);
-  font-size: 1.15rem;
-  cursor: pointer;
-  transition: transform 0.4s var(--ease-spring), border-color 0.2s;
-}
-.icon-btn:hover { transform: rotate(25deg) scale(1.1); border-color: var(--link); }
-
-/* Each subject is a small card that takes the colour of its grade */
-.row {
-  grid-template-columns: 1fr 96px 44px;
-  gap: 10px;
-  padding: 12px;
-  border: 1.5px solid var(--line);
-  border-left: 6px solid var(--gc, var(--line));
-  border-radius: 12px;
-  background: var(--surface);
-  transition: border-color 0.3s, box-shadow 0.3s, transform 0.2s;
-}
-.row:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(30, 58, 138, 0.12); }
-.row .subject-name { grid-column: auto; }
-.row-head { display: none; }
-
-.pills { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
-.pill {
-  min-width: 42px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1.5px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 700;
-  font-size: 0.9rem;
-  cursor: pointer;
-  transition: transform 0.2s var(--ease-spring), background 0.2s, color 0.2s, border-color 0.2s;
-}
-.pill:hover { transform: translateY(-3px); border-color: var(--pc); }
-.pill.active { background: var(--pc); border-color: var(--pc); color: #fff; transform: scale(1.12); }
-.pill.active { animation: pillPop 0.35s var(--ease-spring); }
-@keyframes pillPop { 0% { transform: scale(0.8); } 100% { transform: scale(1.12); } }
-
-/* GPA gauge */
-.gauge { position: relative; width: 190px; height: 190px; margin: 14px auto 6px; }
-.gauge svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.g-track, .g-arc { fill: none; stroke-width: 9; }
-.g-track { stroke: rgba(255, 255, 255, 0.18); }
-.g-arc {
-  stroke: var(--gold);
-  stroke-linecap: round;
-  stroke-dasharray: 326.73;
-  stroke-dashoffset: 326.73;
-  transition: stroke-dashoffset 0.9s var(--ease-out);
-}
-.gauge-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.gauge-center .gpa-value { font-size: 3rem; line-height: 1; }
-.mood { margin-top: 4px; font-size: 1.6rem; transition: transform 0.4s var(--ease-spring); }
-.mood.bounce { animation: pop 0.5s var(--ease-spring); }
-.result-label, .gpa-note { text-align: center; }
-
-#confetti { position: fixed; inset: 0; z-index: 40; width: 100%; height: 100%; pointer-events: none; }
-
-
-/* =====================================================
-   More animations
-   ===================================================== */
-
-/* Slow moving glow behind the splash and login screens */
-.aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.aurora i { position: absolute; border-radius: 50%; filter: blur(70px); animation: drift 14s ease-in-out infinite alternate; }
-.aurora i:nth-child(1) { width: 46vmax; height: 46vmax; left: -12vmax; top: -14vmax; background: #3b5bdb; opacity: 0.6; }
-.aurora i:nth-child(2) { width: 34vmax; height: 34vmax; right: -10vmax; bottom: -12vmax; background: #facc15; opacity: 0.2; animation-duration: 18s; animation-delay: -4s; }
-.aurora i:nth-child(3) { width: 30vmax; height: 30vmax; left: 32%; top: 38%; background: #6d4ce0; opacity: 0.3; animation-duration: 22s; animation-delay: -8s; }
-@keyframes drift {
-  from { transform: translate(0, 0) scale(1); }
-  to   { transform: translate(8vmax, 6vmax) scale(1.25); }
+function renderTurnstile() {
+  turnstileId = window.turnstile.render("#turnstileBox", {
+    sitekey: TURNSTILE_SITE_KEY,
+    theme: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
+    callback: function (token) { turnstileToken = token; setBotError(""); },
+    "expired-callback": function () { turnstileToken = ""; },
+    "error-callback": function () {
+      turnstileToken = "";
+      setBotError("Verification failed to load. Refresh the page and try again.");
+    }
+  });
 }
 
-/* Headline appears word by word */
-.hero h1 .w { display: inline-block; }
-#app.entered .hero h1 { animation: none; }
-#app.entered .hero h1 .w { animation: wordIn 0.8s var(--ease-out) calc(0.35s + var(--i) * 80ms) both; }
-@keyframes wordIn {
-  from { opacity: 0; transform: translateY(34px) rotate(4deg); }
-  to   { opacity: 1; transform: none; }
+// The Turnstile script loads in the background, so wait until it is ready
+function setupTurnstile() {
+  if (turnstileId !== null) { resetTurnstile(); return; }
+  if (turnstileLoading) return;
+  turnstileLoading = true;
+  let tries = 0;
+  const timer = setInterval(function () {
+    if (window.turnstile) {
+      clearInterval(timer);
+      turnstileLoading = false;
+      renderTurnstile();
+    } else if (++tries > 40) {
+      clearInterval(timer);
+      turnstileLoading = false;
+      setBotError("The verification could not load. Check your internet and refresh.");
+    }
+  }, 250);
 }
 
-/* Scroll progress line at the top of the page */
-#scrollBar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 25;
-  width: 100%;
-  height: 4px;
-  background: var(--gold);
-  transform-origin: left;
-  transform: scaleX(0);
+function botFail(message) {
+  setBotError(message);
+  resetTurnstile();
+  loginForm.classList.remove("shake");
+  void loginForm.offsetWidth;
+  loginForm.classList.add("shake");
 }
 
-/* Glow that follows the mouse inside the two main panels */
-.subjects-panel { position: relative; --spot: rgba(30, 58, 138, 0.08); }
-.result-panel { --spot: rgba(250, 204, 21, 0.18); }
-.subjects-panel::before, .result-panel::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), var(--spot), transparent 65%);
-  opacity: 0;
-  transition: opacity 0.3s;
-  pointer-events: none;
-}
-.subjects-panel:hover::before, .result-panel:hover::before { opacity: 1; }
-[data-theme="dark"] .subjects-panel { --spot: rgba(157, 180, 255, 0.12); }
-
-/* Shine that sweeps across primary buttons */
-.btn-primary::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: -120%;
-  width: 60%;
-  height: 100%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.35), transparent);
-  transform: skewX(-20deg);
-  transition: left 0.7s ease;
-  pointer-events: none;
-}
-.btn-primary:hover::after { left: 140%; }
-
-/* Small touches */
-.brand { display: inline-block; transition: transform 0.3s var(--ease-spring); }
-.brand:hover { transform: scale(1.08) rotate(-2deg); }
-.field label { transition: color 0.2s, transform 0.25s var(--ease-out); }
-.field:focus-within label { color: var(--link); transform: translateX(4px); }
-.bump { animation: pop 0.4s var(--ease-spring); }
-.result-panel dd { display: inline-block; }
-
-/* The GPA ring breathes while empty and glows when GPA is 9 or more */
-.gauge.idle .g-track { animation: breathe 2.6s ease-in-out infinite; }
-.gauge.idle .mood { animation: bob 2s ease-in-out infinite; }
-.gauge.high .g-arc { filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.9)); }
-.gauge.high .mood { animation: bob 1.4s ease-in-out infinite; }
-@keyframes breathe {
-  0%, 100% { stroke: rgba(255, 255, 255, 0.14); }
-  50%      { stroke: rgba(250, 204, 21, 0.55); }
-}
-@keyframes bob {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-6px); }
+// ---------- Talking to your Worker (the database) ----------
+function api(path, body, session) {
+  const headers = { "Content-Type": "application/json" };
+  if (session) headers.Authorization = "Bearer " + session;
+  return fetch(API_URL + path, { method: "POST", headers: headers, body: JSON.stringify(body || {}) })
+    .then(function (response) {
+      return response.json().then(function (data) { return { status: response.status, data: data }; });
+    });
 }
 
-/* Sparkles when a grade is picked */
-.spark { position: fixed; z-index: 50; width: 7px; height: 7px; border-radius: 50%; pointer-events: none; }
-
-/* Dark / light switch spreads out from the button */
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-old(root) { z-index: 1; }
-::view-transition-new(root) { z-index: 2; }
-.vt *, .vt *::before, .vt *::after { transition: none !important; }
-
-
-/* =====================================================
-   Semester picker, course rows, CGPA section
-   ===================================================== */
-.dept { color: var(--muted); font-size: 0.9rem; margin: -8px 0 16px; }
-
-.sem-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.sem-label { font-weight: 600; font-size: 0.9rem; }
-.sem-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-.sem-tab {
-  position: relative;
-  width: 42px;
-  height: 42px;
-  border: 1.5px solid var(--line);
-  border-radius: 50%;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-  transition: transform 0.25s var(--ease-spring), background 0.25s, color 0.25s, border-color 0.25s;
-}
-.sem-tab:hover { transform: translateY(-3px); border-color: var(--accent); }
-.sem-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(1.1); }
-.sem-tab.has-data::after {
-  content: "";
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--gold);
-  border: 2px solid var(--surface);
-}
-.sem-info { margin: 14px 0 14px; color: var(--muted); font-size: 0.9rem; min-height: 1.4em; }
-
-/* A course taken from the syllabus */
-.row.course { grid-template-columns: 1fr auto; align-items: start; }
-.course-info { display: flex; flex-direction: column; min-width: 0; }
-.code { font-size: 0.78rem; font-weight: 600; color: var(--muted); }
-.cname { font-weight: 600; line-height: 1.35; }
-.credit-badge {
-  padding: 3px 11px;
-  border-radius: 999px;
-  background: rgba(250, 204, 21, 0.28);
-  color: var(--ink);
-  font-size: 0.8rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.elective-select { margin-top: 4px; min-height: 42px; font-weight: 600; }
-.row.course .pills, .row.course .note { grid-column: 1 / -1; }
-.note { color: var(--muted); font-size: 0.85rem; }
-
-/* CGPA section */
-.cgpa-section { max-width: 1000px; margin: 0 auto; padding: 0 5% 72px; }
-.cgpa-card {
-  display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: 28px;
-  padding: 28px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-}
-.cgpa-label { color: var(--muted); font-weight: 500; }
-.cgpa-value { font-size: 4.5rem; font-weight: 800; line-height: 1.1; color: var(--link); font-variant-numeric: tabular-nums; }
-.cgpa-value.pop { animation: pop 0.45s var(--ease-spring); }
-.cgpa-note { color: var(--muted); font-size: 0.95rem; }
-.cgpa-main dl { margin-top: 20px; border-top: 1px solid var(--line); }
-.cgpa-main dl div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.cgpa-main dt { color: var(--muted); }
-.cgpa-main dd { font-weight: 600; font-variant-numeric: tabular-nums; }
-
-.chart-title { font-weight: 600; margin-bottom: 10px; }
-.bars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; height: 220px; align-items: end; }
-.bar {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.bar-val { font-size: 0.8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.bar-track { display: flex; align-items: flex-end; width: 100%; flex: 1; border-radius: 8px; background: rgba(30, 58, 138, 0.07); overflow: hidden; }
-[data-theme="dark"] .bar-track { background: rgba(255, 255, 255, 0.07); }
-.bar-fill { width: 100%; height: 0; border-radius: 8px; background: var(--accent); transition: height 0.9s var(--ease-out), background 0.3s; }
-.bar:hover .bar-fill { background: var(--gold); }
-.bar.active .bar-name { color: var(--link); font-weight: 800; }
-.bar.active .bar-track { outline: 2px solid var(--gold); }
-.bar-name { font-size: 0.8rem; color: var(--muted); }
-
-@media (max-width: 760px) {
-  .cgpa-card { grid-template-columns: 1fr; padding: 22px; }
-  .bars { gap: 6px; height: 190px; }
-  .sem-tab { width: 38px; height: 38px; }
+// Put the marks from the database into this browser's copy (database wins per semester)
+function mergeServerResults(roll, results) {
+  let saved = { sem: null, prev: {}, data: {} };
+  try {
+    const local = JSON.parse(localStorage.getItem("cgpahub_marks_" + roll));
+    if (local && local.data) saved = { sem: null, prev: local.prev || {}, data: local.data };
+  } catch (e) {}
+  (results || []).forEach(function (r) {
+    const d = r.data || {};
+    saved.data[r.semester] = { grades: d.grades || {}, electives: d.electives || {}, extras: d.extras || [] };
+    saved.prev[r.semester] = typeof r.prev === "number" ? r.prev : null;
+  });
+  try { localStorage.setItem("cgpahub_marks_" + roll, JSON.stringify(saved)); } catch (e) {}
 }
 
-
-/* =====================================================
-   Step by step: choose semester, enter CGPA, then subjects
-   ===================================================== */
-.wizard { max-width: 1000px; margin: 0 auto; padding: 0 5% 48px; }
-.wizard-card { padding: 28px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.wizard h2 { font-size: 1.4rem; line-height: 1.25; letter-spacing: -0.3px; }
-.wizard-sub { margin-top: 6px; color: var(--muted); }
-.step:not([hidden]) { animation: riseIn 0.55s var(--ease-out) both; }
-
-.sem-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 22px; }
-.sem-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 16px;
-  border: 1.5px solid var(--line);
-  border-radius: 12px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  animation: rowIn 0.5s var(--ease-out) calc(var(--n, 0) * 70ms) backwards;
-  transition: transform 0.25s var(--ease-spring), border-color 0.2s, box-shadow 0.25s, background 0.2s;
-}
-.sem-card:hover { transform: translateY(-5px); border-color: var(--accent); box-shadow: 0 12px 24px rgba(30, 58, 138, 0.14); }
-.sem-card:active { transform: translateY(-1px) scale(0.98); }
-.sem-num { font-size: 2.2rem; font-weight: 800; line-height: 1; color: var(--link); }
-.sem-name { font-weight: 700; margin-top: 6px; }
-.sem-meta { color: var(--muted); font-size: 0.85rem; }
-
-.back-link {
-  margin-bottom: 10px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--link);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.2s;
-}
-.back-link:hover { transform: translateX(-4px); }
-#cgpaForm { margin-top: 20px; }
-#cgpaForm .field { max-width: 240px; }
-.cgpa-input { min-height: 58px; font-size: 1.6rem; font-weight: 800; text-align: center; letter-spacing: 1px; }
-
-.calc-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
-.calc-head h2 { margin-bottom: 0; }
-.calc-head .btn { min-height: 38px; padding: 0 14px; }
-
-.bars.three { grid-template-columns: repeat(3, 1fr); max-width: 440px; }
-.bar { cursor: default; }
-
-@media (max-width: 760px) {
-  .sem-grid { grid-template-columns: repeat(2, 1fr); }
-  .wizard-card { padding: 22px; }
+// Used when a saved login is reopened: fetch the newest marks quietly
+function syncFromServer(roll) {
+  const session = getSession();
+  if (!API_URL || !session) return;
+  api("/marks", {}, session).then(function (res) {
+    if (res.status === 401) { sessionExpired(); return; }
+    if (res.status === 200 && res.data.success) {
+      mergeServerResults(roll, res.data.results);
+      if (currentRoll === roll && !pickPage.hidden) {
+        loadMarks(roll);
+        openPick(false);
+      }
+    }
+  }).catch(function () {});
 }
 
-
-/* =====================================================
-   Step-by-step flow: pick semester, previous CGPA, subjects
-   ===================================================== */
-.hero { padding-bottom: 28px; }
-.steps { max-width: 1000px; margin: 0 auto; padding: 0 5% 72px; scroll-margin-top: 80px; }
-.steps .calculator { padding: 0; max-width: none; margin: 0; }
-
-.step.in { animation: stepIn 0.6s var(--ease-out) backwards; }
-@keyframes stepIn { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
-
-.card { padding: 28px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.step-title { font-size: 1.5rem; line-height: 1.25; letter-spacing: -0.5px; }
-.step-sub { margin-top: 6px; color: var(--muted); }
-
-.back-link {
-  margin-bottom: 10px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--link);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.2s;
-}
-.back-link:hover { transform: translateX(-4px); }
-
-/* Semester cards */
-.sem-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 22px; }
-.sem-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 18px 16px;
-  border: 1.5px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  animation: cardPop 0.55s var(--ease-spring) calc(var(--n, 0) * 70ms + 0.1s) backwards;
-  transition: transform 0.25s var(--ease-spring), border-color 0.2s, box-shadow 0.25s;
-}
-.sem-card:hover { transform: translateY(-6px); border-color: var(--gold); box-shadow: 0 14px 28px rgba(30, 58, 138, 0.16); }
-.sem-card:active { transform: translateY(-2px) scale(0.98); }
-.sem-num { font-size: 2.4rem; font-weight: 800; line-height: 1; color: var(--link); }
-.sem-name { margin-top: 6px; font-weight: 700; }
-.sem-meta { color: var(--muted); font-size: 0.82rem; }
-.sem-card.saved::after {
-  content: "";
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--gold);
-}
-@keyframes cardPop { from { opacity: 0; transform: translateY(24px) scale(0.92); } to { opacity: 1; transform: none; } }
-
-/* Previous CGPA form */
-.prev-form { margin-top: 22px; max-width: 420px; }
-.prev-form input { font-size: 1.3rem; font-weight: 700; min-height: 54px; }
-.prev-form.shake { animation: shake 0.45s ease; }
-.prev-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
-
-/* Calculator header */
-.calc-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
-.chip-btn {
-  padding: 8px 16px;
-  border: 1.5px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  font-size: 0.9rem;
-  cursor: pointer;
-  transition: border-color 0.2s, transform 0.2s;
-}
-.chip-btn:hover { border-color: var(--gold); transform: translateY(-2px); }
-.chip-btn b { color: var(--link); }
-
-/* CGPA card under the calculator */
-.steps .cgpa-card { margin-top: 24px; }
-.delta {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 3px 12px;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  font-weight: 700;
-  background: rgba(22, 163, 74, 0.16);
-  color: #15803d;
-  animation: pop 0.45s var(--ease-spring);
-}
-.delta.down { background: rgba(220, 38, 38, 0.14); color: #b91c1c; }
-.delta.same { background: rgba(91, 100, 120, 0.16); color: var(--muted); }
-[data-theme="dark"] .delta { color: #4ade80; }
-[data-theme="dark"] .delta.down { color: #ff8a80; }
-.cgpa-note { margin-top: 8px; }
-
-.cmp { display: grid; grid-template-columns: 150px 1fr 52px; align-items: center; gap: 12px; margin-bottom: 12px; }
-.cmp-name { font-size: 0.9rem; color: var(--muted); }
-.cmp-track { height: 14px; border-radius: 999px; background: rgba(30, 58, 138, 0.1); overflow: hidden; }
-[data-theme="dark"] .cmp-track { background: rgba(255, 255, 255, 0.09); }
-.cmp-fill { display: block; width: 0; height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.9s var(--ease-out); }
-.cmp.new .cmp-fill { background: var(--gold); }
-.cmp.new .cmp-name { color: var(--ink); font-weight: 700; }
-.cmp-num { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
-.cgpa-compare dl { margin-top: 16px; border-top: 1px solid var(--line); }
-.cgpa-compare dl div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.cgpa-compare dt { color: var(--muted); }
-.cgpa-compare dd { font-weight: 600; font-variant-numeric: tabular-nums; }
-
-@media (max-width: 760px) {
-  .sem-grid { grid-template-columns: repeat(2, 1fr); }
-  .card { padding: 22px; }
-  .cmp { grid-template-columns: 1fr 52px; }
-  .cmp-name { grid-column: 1 / -1; }
-  .cmp-track { grid-column: 1; }
+function sessionExpired() {
+  clearSession();
+  showToast("Your session ended. Please log in again.");
+  document.getElementById("logoutBtn").click();
 }
 
-/* Line the greeting up with the cards below it */
-.hero { max-width: 1000px; }
+// ---------- Login form ----------
+function setError(input, errorEl, message) {
+  errorEl.textContent = message;
+  if (message) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+}
 
+function validateName(value) {
+  if (!value) return "Enter your name.";
+  if (!/^[A-Za-z][A-Za-z .'-]{1,39}$/.test(value)) return "Use letters only, at least 2 characters.";
+  return "";
+}
 
-/* Cloudflare Turnstile box on the login card */
-.turnstile-field { display: flex; flex-direction: column; align-items: center; min-height: 66px; margin-bottom: 8px; }
-#turnstileBox { min-height: 65px; max-width: 100%; overflow: hidden; }
-.turnstile-field .field-error { text-align: center; }
+function validateRoll(value) {
+  if (!value) return "Enter your roll number.";
+  if (!/^[A-Z0-9-]{3,20}$/.test(value)) return "Use 3 to 20 letters, numbers or hyphens.";
+  return "";
+}
 
+function validatePin(value) {
+  if (!value) return "Enter your PIN.";
+  if (!/^\d{4,6}$/.test(value)) return "Use 4 to 6 digits.";
+  return "";
+}
 
-/* PIN field, online saving status */
-#loginScreen { display: flex; }
-.login-card { margin: auto; }
-.field-hint { margin-top: 6px; color: var(--muted); font-size: 0.8rem; }
-.sync-status { min-height: 1.3em; margin: -6px 0 12px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
-.sync-status.ok { color: #15803d; }
-.sync-status.bad { color: #b42318; }
-.sync-status.busy::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 8px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; }
-[data-theme="dark"] .sync-status.ok { color: #4ade80; }
-[data-theme="dark"] .sync-status.bad { color: #ff8a80; }
+pinInput.addEventListener("input", function () {
+  pinInput.value = pinInput.value.replace(/\D/g, "");
+  setError(pinInput, pinError, "");
+});
+document.getElementById("pinField").hidden = !API_URL;
+
+nameInput.addEventListener("input", function () { setError(nameInput, nameError, ""); });
+rollInput.addEventListener("input", function () {
+  rollInput.value = rollInput.value.toUpperCase();
+  setError(rollInput, rollError, "");
+});
+
+loginForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+
+  const name = nameInput.value.trim().replace(/\s+/g, " ");
+  const roll = rollInput.value.trim().toUpperCase();
+  const nameMsg = validateName(name);
+  const rollMsg = validateRoll(roll);
+  const pin = pinInput.value.trim();
+  const pinMsg = API_URL ? validatePin(pin) : "";
+
+  setError(nameInput, nameError, nameMsg);
+  setError(rollInput, rollError, rollMsg);
+  setError(pinInput, pinError, pinMsg);
+
+  if (nameMsg || rollMsg || pinMsg) {
+    loginForm.classList.remove("shake");
+    void loginForm.offsetWidth; // restart the animation
+    loginForm.classList.add("shake");
+    (nameMsg ? nameInput : rollMsg ? rollInput : pinInput).focus();
+    return;
+  }
+
+  if (!turnstileToken) {
+    setBotError("Please complete the verification above.");
+    loginForm.classList.remove("shake");
+    void loginForm.offsetWidth;
+    loginForm.classList.add("shake");
+    return;
+  }
+  setBotError("");
+
+  loginBtn.classList.add("loading");
+  loginBtn.querySelector(".btn-text").textContent = "Signing in";
+
+  // No database set: old behaviour, everything stays in this browser
+  if (!API_URL) {
+    finishLogin(name, roll, false);
+    return;
+  }
+
+  api("/login", { token: turnstileToken, name: name, roll: roll, pin: pin }).then(function (res) {
+    const d = res.data || {};
+    if (res.status === 200 && d.success) {
+      saveSession(d.session);
+      mergeServerResults(d.roll, d.results);
+      finishLogin(d.name, d.roll, d.isNew);
+      return;
+    }
+    stopLoading();
+    resetTurnstile();
+    if (d.error === "wrong_pin") {
+      setError(pinInput, pinError, "Wrong PIN. " + d.triesLeft + (d.triesLeft === 1 ? " try left." : " tries left."));
+      pinInput.focus();
+    } else if (d.error === "locked") {
+      setError(pinInput, pinError, "Too many wrong tries. Try again in " + d.minutes + " minutes.");
+    } else if (d.error === "bot") {
+      botFail("Verification failed. Please try again.");
+    } else if (d.error === "invalid") {
+      botFail("Please check your name, roll number and PIN.");
+    } else {
+      botFail("Something went wrong. Please try again.");
+    }
+  }).catch(function () {
+    stopLoading();
+    botFail("Could not reach the server. Try again.");
+  });
+});
+
+function stopLoading() {
+  loginBtn.classList.remove("loading");
+  loginBtn.querySelector(".btn-text").textContent = "Continue";
+}
+
+function finishLogin(name, roll, isNew) {
+  saveUser({ name: name, roll: roll });
+
+  // Short "signing in" moment, then fade the login out and bring the app in
+  setTimeout(function () {
+    loginScreen.classList.add("leaving");
+    history.replaceState({ page: "app" }, "");
+    showApp({ name: name, roll: roll }, 250);
+    if (isNew) setTimeout(function () { showToast("Account created. Remember your PIN."); }, 2600);
+    setTimeout(function () {
+      loginScreen.hidden = true;
+      stopLoading();
+      pinInput.value = "";
+      resetTurnstile();
+    }, 550);
+  }, 900);
+}
+
+// ---------- 3. App ----------
+function showApp(user, delay) {
+  startCalculator(user.roll);
+  document.getElementById("userAvatar").textContent = initialsOf(user.name);
+  document.getElementById("userNameShown").textContent = user.name;
+  document.getElementById("userRollShown").textContent = user.roll;
+  document.getElementById("greeting").textContent = "Hi, " + user.name.split(" ")[0] + ".";
+
+  clearTimeout(appTimer);
+  appTimer = setTimeout(function () {
+    app.hidden = false;
+    document.body.classList.remove("locked");
+    window.scrollTo(0, 0);
+    // Restart the entrance animations each time
+    app.classList.remove("entered");
+    void app.offsetWidth;
+    app.classList.add("entered");
+    setupReveal();
+    showToast("Welcome, " + user.name.split(" ")[0] + "!");
+  }, delay);
+}
+
+document.getElementById("logoutBtn").addEventListener("click", function () {
+  flushSync();
+  clearUser();
+  clearSession();
+  app.hidden = true;
+  app.classList.remove("entered");
+  document.body.classList.add("locked");
+  document.querySelectorAll(".reveal").forEach(function (el) { el.classList.remove("in"); });
+  loginForm.reset();
+  setError(nameInput, nameError, "");
+  setError(rollInput, rollError, "");
+  stopCalculator();
+  history.replaceState({ page: "login" }, "");
+  showLogin();
+  showToast("You are logged out.");
+});
+
+// ---------- Scroll reveal ----------
+let revealObserver;
+function setupReveal() {
+  const items = document.querySelectorAll(".reveal");
+  if (!("IntersectionObserver" in window)) {
+    items.forEach(function (el) { el.classList.add("in"); });
+    return;
+  }
+  if (revealObserver) revealObserver.disconnect();
+  revealObserver = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("in");
+        revealObserver.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.15 });
+  items.forEach(function (el) { revealObserver.observe(el); });
+}
+
+// ---------- Button ripple ----------
+document.addEventListener("click", function (event) {
+  const btn = event.target.closest(".btn");
+  if (!btn || reduceMotion) return;
+  const rect = btn.getBoundingClientRect();
+  const dot = document.createElement("span");
+  dot.className = "ripple";
+  dot.style.left = (event.clientX - rect.left) + "px";
+  dot.style.top = (event.clientY - rect.top) + "px";
+  btn.appendChild(dot);
+  setTimeout(function () { dot.remove(); }, 650);
+});
+
+const ARC_LENGTH = 326.73;
+let wasHigh = false;
+
+function setGauge(gpa) {
+  gaugeArc.style.strokeDashoffset = ARC_LENGTH * (1 - Math.min(gpa, 10) / 10);
+}
+
+function moodFor(gpa) {
+  if (gpa >= 9) return "🤩";
+  if (gpa >= 8) return "😎";
+  if (gpa >= 7) return "😊";
+  if (gpa >= 6) return "🙂";
+  if (gpa >= 5) return "😅";
+  return "😬";
+}
+
+// ---------- Confetti (when GPA reaches 9 or more) ----------
+function launchConfetti() {
+  if (reduceMotion) return;
+  const ctx = confettiCanvas.getContext("2d");
+  confettiCanvas.width = window.innerWidth;
+  confettiCanvas.height = window.innerHeight;
+  const colors = ["#facc15", "#1e3a8a", "#22c55e", "#ef4444", "#38bdf8", "#f97316"];
+  const pieces = [];
+  for (let i = 0; i < 140; i++) {
+    pieces.push({
+      x: confettiCanvas.width / 2,
+      y: confettiCanvas.height * 0.35,
+      vx: (Math.random() - 0.5) * 16,
+      vy: Math.random() * -14 - 4,
+      size: 6 + Math.random() * 6,
+      rot: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.4,
+      color: colors[i % colors.length]
+    });
+  }
+  const start = performance.now();
+  function frame(now) {
+    const age = now - start;
+    ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+    pieces.forEach(function (p) {
+      p.vy += 0.35;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vr;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - age / 2600);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.restore();
+    });
+    if (age < 2600) requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------- Dark mode ----------
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  themeBtn.textContent = theme === "dark" ? "☀️" : "🌙";
+  themeBtn.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+}
+themeBtn.addEventListener("click", function () {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+
+  // New browsers: the new theme spreads out like a circle from the button
+  if (!document.startViewTransition || reduceMotion) {
+    applyTheme(next);
+    return;
+  }
+  const box = themeBtn.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+  document.documentElement.classList.add("vt");
+  const transition = document.startViewTransition(function () { applyTheme(next); });
+  transition.ready.then(function () {
+    document.documentElement.animate(
+      { clipPath: ["circle(0px at " + x + "px " + y + "px)", "circle(" + radius + "px at " + x + "px " + y + "px)"] },
+      { duration: 650, easing: "ease-in-out", pseudoElement: "::view-transition-new(root)" }
+    );
+  });
+  transition.finished.then(function () { document.documentElement.classList.remove("vt"); });
+});
+(function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
+  applyTheme(saved === "dark" ? "dark" : "light");
+})();
+
+function remarkFor(gpa) {
+  if (gpa >= 9) return "Outstanding work!";
+  if (gpa >= 8) return "Excellent. Keep it up.";
+  if (gpa >= 7) return "Very good.";
+  if (gpa >= 6) return "Good. There is room to climb.";
+  if (gpa >= 5) return "Passing. A few better grades will lift this.";
+  return "Low for now. Check your grades again.";
+}
+
+// ---------- Curriculum and saved marks ----------
+const CURR = window.CURRICULUM || {};
+const ELECTIVES = window.ELECTIVES || {};
+const SEM_COUNT = 8;
+
+const pickPage = document.getElementById("pickPage");
+const prevPage = document.getElementById("prevPage");
+const calcWrap = document.getElementById("calcWrap");
+const semGrid = document.getElementById("semGrid");
+const semInfo = document.getElementById("semInfo");
+const gpaLabel = document.getElementById("gpaLabel");
+const prevForm = document.getElementById("prevForm");
+const prevInput = document.getElementById("prevCgpa");
+const prevError = document.getElementById("prevError");
+const prevChip = document.getElementById("prevChip");
+const cgpaCard = document.getElementById("cgpaCard");
+const cgpaValue = document.getElementById("cgpaValue");
+const cgpaDelta = document.getElementById("cgpaDelta");
+const cgpaNote = document.getElementById("cgpaNote");
+
+// state.data[semester] = { grades, electives, extras }; state.prev[semester] = CGPA before it
+let state = { sem: null, prev: {}, data: {} };
+let currentRoll = null;
+
+function semData(n) {
+  if (!state.data[n]) state.data[n] = { grades: {}, electives: {}, extras: [] };
+  return state.data[n];
+}
+
+function storageKey() { return "cgpahub_marks_" + currentRoll; }
+
+function loadMarks(roll) {
+  currentRoll = roll;
+  state = { sem: null, prev: {}, data: {} };
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey()));
+    if (saved && saved.data) state = { sem: null, prev: saved.prev || {}, data: saved.data };
+  } catch (e) {}
+}
+
+function saveMarks() {
+  if (!currentRoll) return;
+  try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch (e) {}
+}
+
+// ---------- Saving to the database (a moment after each change) ----------
+const syncStatus = document.getElementById("syncStatus");
+const dirtySems = new Set();
+let syncTimer = 0;
+
+function setSync(text, kind) {
+  syncStatus.textContent = text;
+  syncStatus.className = "sync-status" + (kind ? " " + kind : "");
+}
+
+function round2(v) { return v === null ? null : Math.round(v * 100) / 100; }
+
+// GPA of a semester and the CGPA after it
+function summaryFor(n) {
+  const s = semStats(n);
+  const gpa = s.credits > 0 ? s.points / s.credits : null;
+  const prev = state.prev[n];
+  let newCgpa = null;
+  if (gpa !== null) {
+    if (n === 1) newCgpa = gpa;
+    else if (typeof prev === "number") newCgpa = (prev * creditsBefore(n) + s.points) / (creditsBefore(n) + s.credits);
+  }
+  return { gpa: round2(gpa), newCgpa: round2(newCgpa), credits: s.credits };
+}
+
+function markDirty(n) {
+  if (!API_URL || !getSession() || !currentRoll || !n) return;
+  dirtySems.add(n);
+  setSync("Saving", "busy");
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(flushSync, 800);
+}
+
+function changed() {
+  saveMarks();
+  markDirty(state.sem);
+}
+
+function flushSync() {
+  clearTimeout(syncTimer);
+  const session = getSession();
+  if (!session || !currentRoll || dirtySems.size === 0) return;
+  const sems = Array.from(dirtySems);
+  dirtySems.clear();
+
+  Promise.all(sems.map(function (n) {
+    const sd = state.data[n];
+    const sum = summaryFor(n);
+    return api("/save", {
+      semester: n,
+      data: sd ? { grades: sd.grades, electives: sd.electives, extras: sd.extras } : null,
+      prev: typeof state.prev[n] === "number" ? state.prev[n] : null,
+      gpa: sum.gpa,
+      newCgpa: sum.newCgpa,
+      credits: sum.credits
+    }, session).then(function (res) {
+      if (res.status === 401) { sessionExpired(); throw new Error("expired"); }
+      if (!(res.status === 200 && res.data.success)) throw new Error("save");
+    });
+  })).then(function () {
+    setSync("Saved online ✓", "ok");
+  }).catch(function (e) {
+    if (e.message === "expired") return;
+    sems.forEach(function (n) { dirtySems.add(n); });
+    setSync("Not saved online. It will retry on your next change.", "bad");
+  });
+}
+
+function semCredits(n) {
+  return (CURR[n] || []).reduce(function (sum, c) { return sum + c.credits; }, 0);
+}
+
+// Credits of all semesters before semester n
+function creditsBefore(n) {
+  let total = 0;
+  for (let i = 1; i < n; i++) total += semCredits(i);
+  return total;
+}
+
+// ---------- Numbers that count up ----------
+function countTo(el, target, decimals) {
+  cancelAnimationFrame(el._frame);
+  const from = el._shown || 0;
+  if (reduceMotion) {
+    el._shown = target;
+    el.textContent = target.toFixed(decimals);
+    return;
+  }
+  const start = performance.now();
+  function step(now) {
+    const t = Math.min((now - start) / 650, 1);
+    el._shown = from + (target - from) * (1 - Math.pow(1 - t, 3));
+    el.textContent = el._shown.toFixed(decimals);
+    if (t < 1) el._frame = requestAnimationFrame(step);
+  }
+  el._frame = requestAnimationFrame(step);
+}
+
+function showNumber(el, value) {
+  const text = value.toFixed(2);
+  countTo(el, value, 2);
+  if (el._last !== text) {
+    el.classList.remove("pop");
+    void el.offsetWidth;
+    el.classList.add("pop");
+    el._last = text;
+  }
+}
+
+function clearNumber(el) {
+  cancelAnimationFrame(el._frame);
+  el._shown = 0;
+  el._last = "";
+  el.textContent = "–";
+}
+
+// ---------- GPA maths (same formula as your Python code) ----------
+function semStats(n) {
+  const out = { points: 0, credits: 0, count: 0, total: semCredits(n) };
+  const sd = state.data[n];
+  if (!sd) return out;
+  (CURR[n] || []).forEach(function (course) {
+    const grade = sd.grades[course.id];
+    if (course.credits > 0 && grade) {
+      out.points += course.credits * GRADE_POINTS[grade];
+      out.credits += course.credits;
+      out.count++;
+    }
+  });
+  sd.extras.forEach(function (extra) {
+    if (extra.grade) {
+      const credits = Number(extra.credits);
+      out.points += credits * GRADE_POINTS[extra.grade];
+      out.credits += credits;
+      out.count++;
+    }
+  });
+  return out;
+}
+
+// ---------- Rows ----------
+function makePills(selected) {
+  const box = document.createElement("div");
+  box.className = "pills";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Choose grade");
+  Object.keys(GRADE_POINTS).forEach(function (g) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pill" + (g === selected ? " active" : "");
+    b.dataset.grade = g;
+    b.style.setProperty("--pc", GRADE_COLORS[g]);
+    b.setAttribute("aria-pressed", g === selected ? "true" : "false");
+    b.textContent = g;
+    box.appendChild(b);
+  });
+  return box;
+}
+
+function courseRow(course, sd, order) {
+  const row = document.createElement("div");
+  row.className = "row course" + (course.credits === 0 ? " nocredit" : "");
+  row.dataset.id = course.id;
+  row.style.setProperty("--n", order);
+
+  const info = document.createElement("div");
+  info.className = "course-info";
+  const code = document.createElement("span");
+  code.className = "code";
+  code.textContent = course.code;
+  info.appendChild(code);
+
+  if (course.pool) {
+    const select = document.createElement("select");
+    select.className = "elective-select";
+    select.setAttribute("aria-label", course.name);
+    const first = document.createElement("option");
+    first.value = "";
+    first.textContent = course.name + ": choose your course";
+    select.appendChild(first);
+    (ELECTIVES[course.pool] || []).forEach(function (e) {
+      const opt = document.createElement("option");
+      opt.value = e.code;
+      opt.textContent = e.name + " (" + e.code + ")";
+      select.appendChild(opt);
+    });
+    select.value = sd.electives[course.id] || "";
+    info.appendChild(select);
+  } else {
+    const name = document.createElement("span");
+    name.className = "cname";
+    name.textContent = course.name;
+    info.appendChild(name);
+  }
+
+  const badge = document.createElement("span");
+  badge.className = "credit-badge";
+  badge.textContent = course.credits === 0 ? "Non-credit" : course.credits + (course.credits === 1 ? " credit" : " credits");
+  row.appendChild(info);
+  row.appendChild(badge);
+
+  if (course.credits > 0) {
+    const grade = sd.grades[course.id] || "";
+    if (grade) row.style.setProperty("--gc", GRADE_COLORS[grade]);
+    row.appendChild(makePills(grade));
+  } else {
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "Not counted in GPA.";
+    row.appendChild(note);
+  }
+  return row;
+}
+
+function extraRow(extra, index, order) {
+  const row = document.createElement("div");
+  row.className = "row extra";
+  row.dataset.index = index;
+  row.style.setProperty("--n", order);
+  row.innerHTML = `
+    <input type="text" class="subject-name" placeholder="Extra subject name" aria-label="Subject name">
+    <select class="credits" aria-label="Credits">
+      <option>1</option><option>2</option><option>3</option><option>4</option>
+    </select>
+    <button type="button" class="btn-remove" aria-label="Remove subject">✕</button>
+  `;
+  row.querySelector(".subject-name").value = extra.name || "";
+  row.querySelector(".credits").value = String(extra.credits || 3);
+  if (extra.grade) row.style.setProperty("--gc", GRADE_COLORS[extra.grade]);
+  row.appendChild(makePills(extra.grade || ""));
+  return row;
+}
+
+function buildRows() {
+  rowsBox.innerHTML = "";
+  const sd = semData(state.sem);
+  const list = CURR[state.sem] || [];
+  list.forEach(function (course, i) { rowsBox.appendChild(courseRow(course, sd, i)); });
+  sd.extras.forEach(function (extra, i) { rowsBox.appendChild(extraRow(extra, i, list.length + i)); });
+}
+
+// ---------- The three steps ----------
+const views = { pick: pickPage, prev: prevPage, calc: calcWrap };
+
+function showView(name, scroll) {
+  Object.keys(views).forEach(function (key) {
+    const el = views[key];
+    if (key === name) {
+      el.hidden = false;
+      el.classList.remove("in");
+      void el.offsetWidth;
+      el.classList.add("in");
+    } else {
+      el.hidden = true;
+    }
+  });
+  if (scroll) {
+    document.getElementById("steps").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }
+}
+
+function buildPick() {
+  semGrid.innerHTML = "";
+  for (let n = 1; n <= SEM_COUNT; n++) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "sem-card" + (semStats(n).count > 0 ? " saved" : "");
+    card.dataset.sem = n;
+    card.style.setProperty("--n", n - 1);
+    const subjects = (CURR[n] || []).length;
+    card.innerHTML = '<span class="sem-num">' + n + '</span><span class="sem-name">Semester ' + n +
+      '</span><span class="sem-meta">' + semCredits(n) + " credits, " + subjects + (subjects === 1 ? " subject" : " subjects") + "</span>";
+    semGrid.appendChild(card);
+  }
+}
+
+function openPick(scroll) {
+  state.sem = null;
+  buildPick();
+  showView("pick", scroll);
+}
+
+function openPrev() {
+  const n = state.sem;
+  document.getElementById("prevTitle").textContent = "What is your CGPA up to Semester " + (n - 1) + "?";
+  document.getElementById("prevHelp").textContent =
+    (n === 2 ? "Semester 1" : "Semesters 1 to " + (n - 1)) + " have " + creditsBefore(n) +
+    " credits in total. We combine your CGPA with this semester's GPA to find your new CGPA.";
+  const saved = state.prev[n];
+  prevInput.value = typeof saved === "number" ? String(saved) : "";
+  prevError.textContent = "";
+  prevInput.removeAttribute("aria-invalid");
+  showView("prev", true);
+  setTimeout(function () { prevInput.focus({ preventScroll: true }); }, 500);
+}
+
+function openCalc() {
+  setSync(API_URL && getSession() ? "Your marks are saved online." : "", "ok");
+  document.getElementById("calcTitle").textContent = "Semester " + state.sem;
+  buildRows();
+  refresh(false);
+  showView("calc", true);
+}
+
+function chooseSemester(n) {
+  state.sem = n;
+  saveMarks();
+  if (n === 1) openCalc();
+  else openPrev();
+}
+
+function startCalculator(roll) {
+  loadMarks(roll);
+  openPick(false);
+}
+
+function stopCalculator() {
+  saveMarks();
+  currentRoll = null;
+  state = { sem: null, prev: {}, data: {} };
+  rowsBox.innerHTML = "";
+  semGrid.innerHTML = "";
+  Object.keys(views).forEach(function (key) { views[key].hidden = key !== "pick"; });
+}
+
+// ---------- Show the numbers ----------
+function setFill(id, value) {
+  document.getElementById(id).style.width = value === null ? "0%" : Math.min(value, 10) * 10 + "%";
+}
+
+function refresh(celebrate) {
+  const n = state.sem;
+  const s = semStats(n);
+  gpaLabel.textContent = "Semester " + n + " GPA";
+  const gpa = s.credits > 0 ? s.points / s.credits : null;
+
+  if (gpa === null) {
+    clearNumber(gpaValue);
+    setGauge(0);
+    moodEl.textContent = "🎯";
+    wasHigh = false;
+    gaugeEl.classList.add("idle");
+    gaugeEl.classList.remove("high");
+    gpaNote.textContent = "Pick a grade for at least one subject.";
+  } else {
+    showNumber(gpaValue, gpa);
+    setGauge(gpa);
+    const mood = moodFor(gpa);
+    if (moodEl.textContent !== mood) {
+      moodEl.textContent = mood;
+      moodEl.classList.remove("bounce");
+      void moodEl.offsetWidth;
+      moodEl.classList.add("bounce");
+    }
+    if (celebrate && gpa >= 9 && !wasHigh) launchConfetti();
+    wasHigh = gpa >= 9;
+    gaugeEl.classList.remove("idle");
+    gaugeEl.classList.toggle("high", gpa >= 9);
+    gpaNote.textContent = remarkFor(gpa);
+  }
+  setStat(document.getElementById("countValue"), s.count);
+  setStat(document.getElementById("creditValue"), s.credits);
+  semInfo.textContent = "This semester has " + s.total + " credits. Graded so far: " + s.credits + " credits.";
+
+  // Previous CGPA chip
+  const prev = state.prev[n];
+  const hasPrev = n > 1 && typeof prev === "number";
+  if (n === 1) {
+    prevChip.hidden = true;
+  } else {
+    prevChip.hidden = false;
+    prevChip.innerHTML = hasPrev ? "Previous CGPA <b>" + prev.toFixed(2) + "</b> · Edit" : "+ Add previous CGPA";
+  }
+
+  // New CGPA = (previous CGPA x earlier credits + this semester's points) / (all credits)
+  cgpaCard.hidden = !hasPrev;
+  if (!hasPrev) return;
+
+  const before = creditsBefore(n);
+  document.getElementById("cgpaLabel").textContent = "CGPA till Semester " + n;
+  document.getElementById("prevCreditsNum").textContent = before;
+  document.getElementById("thisCreditsNum").textContent = s.credits;
+  document.getElementById("prevNum").textContent = prev.toFixed(2);
+  setFill("prevFill", prev);
+
+  if (gpa === null) {
+    clearNumber(cgpaValue);
+    cgpaDelta.hidden = true;
+    cgpaNote.textContent = "Pick grades to see your new CGPA.";
+    document.getElementById("gpaNum").textContent = "–";
+    document.getElementById("newNum").textContent = "–";
+    setFill("gpaFill", null);
+    setFill("newFill", null);
+    return;
+  }
+
+  const newCgpa = (prev * before + s.points) / (before + s.credits);
+  const change = newCgpa - prev;
+  showNumber(cgpaValue, newCgpa);
+  cgpaDelta.hidden = false;
+  cgpaDelta.className = "delta" + (Math.abs(change) < 0.005 ? " same" : change < 0 ? " down" : "");
+  cgpaDelta.textContent = Math.abs(change) < 0.005 ? "No change" : (change > 0 ? "▲ +" : "▼ ") + change.toFixed(2) + " from before";
+  cgpaNote.textContent = "Calculated from " + (before + s.credits) + " credits.";
+  document.getElementById("gpaNum").textContent = gpa.toFixed(2);
+  document.getElementById("newNum").textContent = newCgpa.toFixed(2);
+  setFill("gpaFill", gpa);
+  setFill("newFill", newCgpa);
+}
+
+// ---------- Events ----------
+semGrid.addEventListener("click", function (event) {
+  const card = event.target.closest(".sem-card");
+  if (card) chooseSemester(Number(card.dataset.sem));
+});
+
+document.getElementById("prevBack").addEventListener("click", function () { openPick(true); });
+document.getElementById("calcBack").addEventListener("click", function () { openPick(true); });
+prevChip.addEventListener("click", openPrev);
+
+prevInput.addEventListener("input", function () {
+  prevError.textContent = "";
+  prevInput.removeAttribute("aria-invalid");
+});
+
+prevForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  const text = prevInput.value.trim().replace(",", ".");
+  let message = "";
+  if (text === "") message = "Enter your CGPA, for example 8.45.";
+  else if (!/^\d{1,2}(\.\d{1,2})?$/.test(text) || Number(text) > 10) message = "CGPA must be a number from 0 to 10.";
+
+  if (message) {
+    prevError.textContent = message;
+    prevInput.setAttribute("aria-invalid", "true");
+    prevForm.classList.remove("shake");
+    void prevForm.offsetWidth;
+    prevForm.classList.add("shake");
+    return;
+  }
+  state.prev[state.sem] = Math.round(Number(text) * 100) / 100;
+  changed();
+  openCalc();
+});
+
+document.getElementById("prevSkip").addEventListener("click", function () {
+  state.prev[state.sem] = null;
+  changed();
+  openCalc();
+});
+
+document.getElementById("addRow").addEventListener("click", function () {
+  const sd = semData(state.sem);
+  const extra = { name: "", credits: 3, grade: "" };
+  sd.extras.push(extra);
+  const row = extraRow(extra, sd.extras.length - 1, 0);
+  rowsBox.appendChild(row);
+  row.querySelector(".subject-name").focus();
+  changed();
+  refresh(false);
+});
+
+document.getElementById("resetAll").addEventListener("click", function () {
+  delete state.data[state.sem];
+  changed();
+  buildRows();
+  refresh(false);
+  showToast("Semester " + state.sem + " cleared.");
+});
+
+rowsBox.addEventListener("input", function (event) {
+  const row = event.target.closest(".row.extra");
+  if (row && event.target.classList.contains("subject-name")) {
+    semData(state.sem).extras[Number(row.dataset.index)].name = event.target.value;
+    changed();
+  }
+});
+
+rowsBox.addEventListener("change", function (event) {
+  const sd = semData(state.sem);
+  if (event.target.classList.contains("elective-select")) {
+    sd.electives[event.target.closest(".row").dataset.id] = event.target.value;
+    changed();
+  } else if (event.target.classList.contains("credits")) {
+    const row = event.target.closest(".row.extra");
+    sd.extras[Number(row.dataset.index)].credits = Number(event.target.value);
+    changed();
+    refresh(false);
+  }
+});
+
+rowsBox.addEventListener("click", function (event) {
+  const sd = semData(state.sem);
+
+  // Choosing a grade
+  const pill = event.target.closest(".pill");
+  if (pill) {
+    const row = pill.closest(".row");
+    const wasActive = pill.classList.contains("active");
+    const grade = wasActive ? "" : pill.dataset.grade;
+
+    row.querySelectorAll(".pill").forEach(function (p) {
+      p.classList.remove("active");
+      p.setAttribute("aria-pressed", "false");
+    });
+    if (grade) {
+      pill.classList.add("active");
+      pill.setAttribute("aria-pressed", "true");
+      row.style.setProperty("--gc", GRADE_COLORS[grade]);
+      const box = pill.getBoundingClientRect();
+      sparkle(box.left + box.width / 2, box.top + box.height / 2, GRADE_COLORS[grade]);
+    } else {
+      row.style.removeProperty("--gc");
+    }
+
+    if (row.classList.contains("course")) {
+      if (grade) sd.grades[row.dataset.id] = grade;
+      else delete sd.grades[row.dataset.id];
+    } else {
+      sd.extras[Number(row.dataset.index)].grade = grade;
+    }
+    changed();
+    refresh(true);
+    return;
+  }
+
+  // Removing an extra subject
+  const removeBtn = event.target.closest(".btn-remove");
+  if (!removeBtn) return;
+  const row = removeBtn.closest(".row.extra");
+  row.classList.add("removing");
+  setTimeout(function () {
+    sd.extras.splice(Number(row.dataset.index), 1);
+    row.remove();
+    rowsBox.querySelectorAll(".row.extra").forEach(function (r, i) { r.dataset.index = i; });
+    changed();
+    refresh(false);
+  }, reduceMotion ? 0 : 250);
+});
+
+// ---------- Extra animation helpers ----------
+// Little burst of dots when a grade is chosen
+function sparkle(x, y, color) {
+  if (reduceMotion) return;
+  for (let i = 0; i < 8; i++) {
+    const dot = document.createElement("span");
+    dot.className = "spark";
+    dot.style.left = x + "px";
+    dot.style.top = y + "px";
+    dot.style.background = color;
+    document.body.appendChild(dot);
+    const angle = (Math.PI * 2 * i) / 8;
+    const dist = 28 + Math.random() * 16;
+    const move = "translate(calc(-50% + " + Math.cos(angle) * dist + "px), calc(-50% + " + Math.sin(angle) * dist + "px)) scale(0)";
+    const anim = dot.animate(
+      [{ transform: "translate(-50%, -50%) scale(1)", opacity: 1 }, { transform: move, opacity: 0 }],
+      { duration: 550, easing: "ease-out" }
+    );
+    anim.onfinish = function () { dot.remove(); };
+  }
+}
+
+// Numbers pop when they change
+function setStat(el, value) {
+  if (el.textContent === String(value)) return;
+  el.textContent = value;
+  el.classList.remove("bump");
+  void el.offsetWidth;
+  el.classList.add("bump");
+}
+
+// Glow that follows the mouse inside the panels
+document.addEventListener("pointermove", function (event) {
+  const panel = event.target.closest && event.target.closest(".subjects-panel, .result-panel");
+  if (!panel) return;
+  const box = panel.getBoundingClientRect();
+  panel.style.setProperty("--mx", (event.clientX - box.left) + "px");
+  panel.style.setProperty("--my", (event.clientY - box.top) + "px");
+});
+
+// Progress line at the top while scrolling
+window.addEventListener("scroll", function () {
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  scrollBar.style.transform = "scaleX(" + (max > 0 ? Math.min(window.scrollY / max, 1) : 0) + ")";
+}, { passive: true });
+
+// Split the headline into words so they can fly in one by one
+(function splitHeadline() {
+  const title = document.getElementById("heroTitle");
+  const text = title.textContent.trim();
+  title.setAttribute("aria-label", text);
+  title.textContent = "";
+  text.split(" ").forEach(function (word, i, all) {
+    const span = document.createElement("span");
+    span.className = "w";
+    span.style.setProperty("--i", i);
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = word;
+    title.appendChild(span);
+    if (i < all.length - 1) title.appendChild(document.createTextNode(" "));
+  });
+})();
+
