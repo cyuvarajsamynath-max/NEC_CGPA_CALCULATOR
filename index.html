@@ -44,6 +44,13 @@
           <p class="field-error" id="rollError" role="alert"></p>
         </div>
 
+        <div class="field" id="pinField">
+          <label for="pinInput">PIN (4 to 6 digits)</label>
+          <input id="pinInput" name="pin" type="password" inputmode="numeric" placeholder="e.g. 4821" autocomplete="current-password" maxlength="6" aria-describedby="pinHelp pinError">
+          <p class="field-hint" id="pinHelp">First time? This creates your PIN. Next time, use the same one.</p>
+          <p class="field-error" id="pinError" role="alert"></p>
+        </div>
+
         <div class="field turnstile-field">
           <div id="turnstileBox"></div>
           <p class="field-error" id="botError" role="alert"></p>
@@ -123,6 +130,7 @@
               <h2>Subjects</h2>
               <p class="dept">B.E. Computer Science and Engineering, National Engineering College, Regulations 2023</p>
               <p class="sem-info" id="semInfo"></p>
+              <p class="sync-status" id="syncStatus" aria-live="polite"></p>
               <div id="rows"></div>
               <div class="panel-actions">
                 <button id="addRow" type="button" class="btn btn-outline">+ Add extra subject</button>
