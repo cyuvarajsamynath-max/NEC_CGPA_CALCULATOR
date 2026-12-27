@@ -305,7 +305,7 @@ pinInput.addEventListener("input", function () {
   pinInput.value = pinInput.value.replace(/\D/g, "");
   setError(pinInput, pinError, "");
 });
-document.getElementById("pinField").hidden = !API_URL;
+document.getElementById("pinField").hidden = true;
 
 nameInput.addEventListener("input", function () { setError(nameInput, nameError, ""); });
 rollInput.addEventListener("input", function () {
@@ -320,7 +320,7 @@ loginForm.addEventListener("submit", function (event) {
   const roll = rollInput.value.trim().toUpperCase();
   const nameMsg = validateName(name);
   const rollMsg = validateRoll(roll);
-  const pin = pinInput.value.trim();
+  const pin ="0000";
   const pinMsg = API_URL ? validatePin(pin) : "";
 
   setError(nameInput, nameError, nameMsg);
@@ -394,7 +394,6 @@ function finishLogin(name, roll, isNew) {
     loginScreen.classList.add("leaving");
     history.replaceState({ page: "app" }, "");
     showApp({ name: name, roll: roll }, 250);
-    if (isNew) setTimeout(function () { showToast("Account created. Remember your PIN."); }, 2600);
     setTimeout(function () {
       loginScreen.hidden = true;
       stopLoading();
