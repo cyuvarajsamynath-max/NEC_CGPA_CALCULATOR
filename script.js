@@ -368,7 +368,9 @@ loginForm.addEventListener("submit", function (event) {
       pinInput.focus();
     } else if (d.error === "locked") {
       setError(pinInput, pinError, "Too many wrong tries. Try again in " + d.minutes + " minutes.");
-    } else if (d.error === "bot") {
+    } else if (d.error === "name_mismatch") {
+  setError(nameInput, nameError, "This register number is already registered under a different name.");
+  nameInput.focus();
       botFail("Verification failed. Please try again.");
     } else if (d.error === "invalid") {
       botFail("Please check your name, roll number and PIN.");
@@ -1224,4 +1226,3 @@ window.addEventListener("scroll", function () {
     if (i < all.length - 1) title.appendChild(document.createTextNode(" "));
   });
 })();
-
