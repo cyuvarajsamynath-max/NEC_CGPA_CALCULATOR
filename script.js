@@ -25,7 +25,7 @@ const TURNSTILE_SITE_KEY = "0x4AAAAAAHC02WMeWAzEpDlK";
 // Address of your Cloudflare Worker (it checks Turnstile and saves to your database).
 // Example: "https://cgpahub.yourname.workers.dev"  (no slash at the end)
 // Leave it empty ("") to run without a database: marks stay only in this browser.
-const API_URL = "";
+const API_URL = "https://cgpahub.cyuvarajsamynath.workers.dev";
 const SESSION_KEY = "cgpahub_session";
 
 const splash = document.getElementById("splash");
